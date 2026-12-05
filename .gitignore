@@ -1,0 +1,6 @@
+node_modules/
+.venv/
+vendor/
+.env
+*.log
+.DS_Store
