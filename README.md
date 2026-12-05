@@ -1,102 +1,204 @@
 # MineRoute Safety GIS
 
-Web GIS untuk memantau jalur angkut tambang terbuka (*haul routes*) dan titik bahaya (*hazard points*) seperti tikungan buta, tanjakan curam, dan genangan air. Data disimpan menggunakan PostgreSQL + PostGIS dan ditampilkan pada peta interaktif berbasis Leaflet.js.
+**Web-based Geographic Information System for Mining Haul Routes and Hazard Monitoring**
 
-## Stack Teknologi
+MineRoute Safety GIS adalah aplikasi Web GIS untuk memvisualisasikan jalur angkut (*haul routes*) dan mengelola titik bahaya (*hazard points*) pada area pertambangan terbuka. Aplikasi menyediakan peta interaktif untuk digitasi jalur secara manual, pencatatan lokasi bahaya, serta analisis indikatif kondisi medan berdasarkan data elevasi digital (DEM).
 
-- **Backend**: Laravel 13 (PHP 8.4) — *Catatan: proyek dibuat dengan `composer create-project laravel/laravel`, sehingga menggunakan versi terbaru Laravel 13 dengan struktur routing & migration modern yang kompatibel dengan Laravel 11+*
-- **Database**: PostgreSQL + PostGIS
-- **Paket Spasial**: `matanyadaev/laravel-eloquent-spatial`
-- **Frontend Peta**: Blade + MapLibre GL JS (via CDN unpkg, tanpa Node.js/build step) dengan citra satelit, elevasi medan 3D (DEM Terrarium), proyeksi Globe, dan opsi Google Hybrid / OpenTopoMap / OSM
+> **Catatan keselamatan:** hasil analisis DEM merupakan indikator awal untuk membantu peninjauan, bukan pengganti survei lapangan, inspeksi keselamatan, pengukuran geoteknik, atau SOP operasional tambang. Ambang yang digunakan di aplikasi bukan standar keselamatan universal.
 
-## Prasyarat
+## Fitur Utama
 
-- PHP 8.2+ dengan ekstensi `pdo_pgsql` dan `pgsql` aktif di `php.ini`
-- Composer
-- PostgreSQL berjalan di `127.0.0.1:5432` dengan ekstensi **PostGIS** terpasang
+- Peta interaktif dengan pilihan basemap Google Satellite, Google Hybrid, Esri World Imagery, OpenTopoMap, dan OpenStreetMap.
+- Digitasi jalur angkut secara manual dengan memilih titik-titik koordinat pada peta.
+- Penyimpanan geometri jalur sebagai `LineString` dan titik bahaya sebagai `Point` menggunakan PostGIS dengan SRID 4326.
+- Pengelolaan titik bahaya: `blind_curve`, `slope`, `flooding`, dan `cliff`.
+- Pengelolaan status titik bahaya: `pending`, `in_progress`, dan `resolved`.
+- Perhitungan panjang jalur dalam meter menggunakan fungsi spasial PostGIS.
+- Visualisasi heatmap elevasi, heatmap bahaya jalan, dan tampilan medan 3D.
+- Analisis indikatif kelandaian dan potensi tepi jurang berdasarkan sampel DEM.
+- Profil elevasi jalur yang dipilih dan informasi koordinat/elevasi pada posisi kursor.
 
-## Cara Setup
+## Teknologi
 
-1. **Buat database PostgreSQL** (jika belum ada):
-   ```sql
-   CREATE DATABASE mineroute;
-   ```
+| Bagian | Teknologi |
+|---|---|
+| Backend | Laravel 13 |
+| Bahasa backend | PHP `^8.3` (sesuai `composer.json`) |
+| Database | PostgreSQL |
+| Ekstensi spasial | PostGIS |
+| Spatial ORM | `matanyadaev/laravel-eloquent-spatial` |
+| Tampilan | Laravel Blade, HTML, CSS, JavaScript |
+| Peta | MapLibre GL JS 5.24.1 |
+| Format pertukaran spasial | GeoJSON |
+| Data elevasi | Terrarium DEM tiles |
 
-2. **Sesuaikan file `.env`** di dalam folder `backend-laravel/.env` sesuai kredensial PostgreSQL lokal Anda:
-   ```env
-   DB_CONNECTION=pgsql
-   DB_HOST=127.0.0.1
-   DB_PORT=5432
-   DB_DATABASE=mineroute
-   DB_USERNAME=postgres
-   DB_PASSWORD=postgres
-   ```
+## Struktur Repository
 
-3. **Jalankan migrasi database** (otomatis mengaktifkan ekstensi PostGIS `CREATE EXTENSION IF NOT EXISTS postgis` dan membuat tabel `haul_routes` serta `hazard_points`):
-   ```bash
-   cd backend-laravel
-   php artisan migrate
-   ```
-
-4. **Jalankan server pengembangan Laravel**:
-   ```bash
-   php artisan serve
-   ```
-
-## Akses Peta Interaktif
-
-Buka browser dan kunjungi:
-
-- **Peta GIS**: [http://127.0.0.1:8000/map](http://127.0.0.1:8000/map)
-
-### Digitasi Jalan dari Citra
-
-Saat **Digitasi Jalan** dimulai, peta otomatis beralih ke Google Satelit murni, menonaktifkan sementara label/peta jalan, heatmap, dan mode 3D, lalu mengunci pilihan basemap. Klik titik-titik berurutan mengikuti badan jalan yang terlihat pada citra. Pengaturan peta sebelumnya dipulihkan saat digitasi selesai atau dibatalkan.
-
-Garis yang tersimpan berasal dari titik yang dipilih pengguna, bukan geometri jalan dari Google Maps, OSM, atau basemap lain. Deteksi otomatis jalan dari intensitas/warna piksel belum tersedia; hasil digitasi tetap perlu diperiksa terhadap resolusi dan ketajaman citra.
-
-## Daftar Endpoint API
-
-| Method | Endpoint | Deskripsi |
-|---|---|---|
-| `GET` | `/api/haul-routes` | Mengambil semua jalur angkut (termasuk panjang rute `length_meters` dari PostGIS dan titik bahaya) sebagai GeoJSON `FeatureCollection` |
-| `POST` | `/api/haul-routes` | Menambahkan jalur angkut baru (`LineString`) |
-| `GET` | `/api/haul-routes/{id}` | Mengambil satu jalur angkut beserta titik bahayanya sebagai GeoJSON `FeatureCollection` |
-| `DELETE` | `/api/haul-routes/{id}` | Menghapus jalur angkut beserta titik bahayanya |
-| `POST` | `/api/hazard-points` | Menambahkan titik bahaya baru (`Point`) pada jalur tertentu |
-| `PATCH` | `/api/hazard-points/{id}/status` | Memperbarui status titik bahaya (`pending`, `in_progress`, `resolved`) |
-| `DELETE` | `/api/hazard-points/{id}` | Menghapus titik bahaya |
-
-### Contoh Payload API
-
-**1. Tambah Jalur Angkut (`POST /api/haul-routes`)**
-```json
-{
-  "name": "Haul Road Pit A - ROM",
-  "path": [
-    [116.000, -2.000],
-    [116.012, -2.005],
-    [116.025, -2.010]
-  ]
-}
+```text
+Mine-Route-Safatey-GIS/
+├── backend-laravel/
+│   ├── app/
+│   │   ├── Http/Controllers/
+│   │   │   ├── HaulRouteController.php
+│   │   │   └── HazardPointController.php
+│   │   └── Models/
+│   │       ├── HaulRoute.php
+│   │       └── HazardPoint.php
+│   ├── database/migrations/
+│   ├── resources/views/
+│   │   └── map.blade.php
+│   ├── routes/
+│   │   ├── api.php
+│   │   └── web.php
+│   ├── tests/
+│   ├── composer.json
+│   └── .env.example
+├── docs/
+└── README.md
 ```
 
-**2. Tambah Titik Bahaya (`POST /api/hazard-points`)**
-```json
-{
-  "haul_route_id": 1,
-  "type": "blind_curve",
-  "description": "Tikungan tajam tanpa cermin cembung di KM 2.4",
-  "location": [116.012, -2.005],
-  "photo_url": null
-}
-```
-Nilai `type` yang valid: `blind_curve`, `slope`, `flooding`.
+## Persyaratan Sistem
 
-**3. Perbarui Status Titik Bahaya (`PATCH /api/hazard-points/1/status`)**
-```json
-{
-  "status": "in_progress"
-}
+- PHP 8.3 atau versi yang memenuhi batas `^8.3` pada `composer.json`.
+- Composer.
+- PostgreSQL.
+- Ekstensi PostGIS terpasang pada server PostgreSQL.
+- Ekstensi PHP `pdo_pgsql` dan `pgsql`.
+- Node.js dan npm hanya diperlukan jika ingin menjalankan proses aset Vite; peta utama memuat MapLibre GL JS melalui CDN.
+
+## Instalasi dan Menjalankan Aplikasi
+
+Semua perintah berikut dijalankan dari direktori repository.
+
+### 1. Clone repository
+
+```bash
+git clone https://github.com/Ikhsanyaaa/Mine-Route-Safatey-GIS.git
+cd Mine-Route-Safatey-GIS/backend-laravel
 ```
-Nilai `status` yang valid: `pending`, `in_progress`, `resolved`.
+
+### 2. Instal dependensi PHP
+
+```bash
+composer install
+```
+
+### 3. Siapkan file environment
+
+Linux/macOS:
+
+```bash
+cp .env.example .env
+```
+
+Windows Command Prompt:
+
+```bat
+copy .env.example .env
+```
+
+Edit `.env` dan atur koneksi PostgreSQL. File `.env.example` pada repository saat ini menggunakan SQLite sebagai nilai awal, sehingga konfigurasi PostgreSQL harus diaktifkan secara eksplisit:
+
+```env
+APP_NAME="MineRoute Safety GIS"
+APP_ENV=local
+APP_KEY=
+APP_DEBUG=true
+APP_URL=http://127.0.0.1:8000
+
+DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=mineroute
+DB_USERNAME=postgres
+DB_PASSWORD=password_database_anda
+```
+
+Jangan memasukkan file `.env` yang berisi kredensial ke Git.
+
+### 4. Buat database
+
+Buat database PostgreSQL bernama `mineroute`, misalnya melalui `psql`:
+
+```sql
+CREATE DATABASE mineroute;
+```
+
+Pastikan instalasi PostgreSQL menyediakan PostGIS dan akun database memiliki izin untuk mengaktifkan ekstensi. Migration jalur angkut menjalankan:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS postgis;
+```
+
+### 5. Generate application key
+
+```bash
+php artisan key:generate
+```
+
+### 6. Jalankan migration
+
+```bash
+php artisan migrate
+```
+
+Migration aplikasi membuat tabel `haul_routes` dan `hazard_points`. Tabel bawaan Laravel untuk users, cache, dan jobs juga didefinisikan dalam migration proyek.
+
+### 7. Jalankan server
+
+```bash
+php artisan serve
+```
+
+Buka halaman peta:
+
+- `http://127.0.0.1:8000/map`
+
+Halaman `/` menampilkan halaman welcome Laravel.
+
+## Dokumentasi Teknis
+
+Dokumentasi rinci tersedia di folder [`docs/`](docs/):
+
+1. [Project Overview](docs/01-project-overview.md)
+2. [System Requirements](docs/02-system-requirements.md)
+3. [System Architecture](docs/03-system-architecture.md)
+4. [Database Design](docs/04-database-design.md)
+5. [API Documentation](docs/05-api-documentation.md)
+6. [GIS Implementation](docs/06-gis-implementation.md)
+7. [Installation Guide](docs/07-installation-guide.md)
+8. [User Guide](docs/08-user-guide.md)
+9. [Testing Documentation](docs/09-testing-documentation.md)
+
+## Batasan dan Catatan Interpretasi
+
+- Digitasi jalur dilakukan manual dengan memilih titik di atas citra. Aplikasi tidak mengekstrak geometri jalan secara otomatis dari piksel citra satelit.
+- Analisis kelandaian dan potensi tepi jurang bergantung pada ketersediaan dan resolusi DEM. Interpolasi tidak menambah resolusi native DEM.
+- Peringatan kelandaian dimulai pada 8%; nilai ini merupakan ambang peninjauan pada implementasi, bukan penetapan bahwa jalur di bawah ambang tersebut aman.
+- Pemindaian indikasi drop elevasi dilakukan pada sisi jalur, dimulai pada jarak 5 m dan berakhir pada 10 m dari centerline. Drop DEM 6 m menjadi ambang kandidat. Hasil bukan survei tepi tebing dan harus diverifikasi di lapangan.
+- Kandidat bahaya otomatis dipisahkan sekurang-kurangnya 60 m untuk mengurangi marker yang berdekatan. Jarak ini bukan jarak aman operasional.
+- Genangan (`flooding`) dicatat sebagai laporan manual; aplikasi tidak mendeteksi keberadaan air secara otomatis dari DEM atau citra dasar.
+- API pada `routes/api.php` saat ini tidak diberi middleware autentikasi khusus. Jangan mengekspos deployment publik tanpa menambahkan autentikasi, otorisasi, pembatasan akses, dan perlindungan yang sesuai.
+
+## Pengujian
+
+Jalankan:
+
+```bash
+php artisan test
+```
+
+Folder `tests/` pada snapshot repository yang diperiksa masih berisi contoh pengujian bawaan Laravel. Karena itu, hasil test bawaan tidak boleh dianggap sebagai bukti bahwa seluruh fitur GIS telah diuji.
+
+## Kontribusi
+
+Perubahan kode dan dokumentasi dapat diajukan melalui pull request. Sertakan ringkasan perubahan, langkah reproduksi, dan hasil pengujian yang relevan.
+
+## Author
+
+**Ikhsan**  
+GitHub: [@Ikhsanyaaa](https://github.com/Ikhsanyaaa)
+
+## License
+
+Lisensi proyek perlu ditetapkan secara eksplisit sebelum repository didistribusikan atau digunakan ulang. Lisensi MIT yang tercantum pada kerangka Laravel bukan otomatis lisensi untuk keseluruhan proyek ini.
